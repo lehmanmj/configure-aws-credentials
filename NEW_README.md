@@ -27,6 +27,7 @@ To learn more about the action, read about the options for [credential outputs](
 [supported credential sources](#input-credential-sources), or see our [options reference](#options-reference) for all
 other configurable settings.
 
+<!-- TODO: FIX THIS ToC -->
 Table of Contents:
 - GitHub OIDC (Quickstart)
 - Input Credential Sources
@@ -161,8 +162,10 @@ The OIDC option will create a JWT using GitHub's OIDC endpoint, and then use tha
 in your AWS account.
 
 ##### Audience
+<!-- TODO: WRITE ABOUT AUDIENCE -->
 
-##### Claims and scoping permissions
+##### Claims
+<!-- TODO: WRITE ABOUT CLAIMS -->
 
 #### Web Identity Token File
 The Web Identity Token File option reads a JWT from the filepath you provide and uses that JWT to assume the specified
@@ -211,11 +214,11 @@ as inputs to the action. The action will then use those credentials to assume th
 `role-to-assume` input. Explicit credentials can be useful for role chaining. Note that access keys should not be 
 hardcoded in your repo; store access keys as GitHub Secrets. 
 
-INSERT SECRET EXAMPLE.
+<!-- TODO: INSERT SECRET EXAMPLE. -->
 
 Using the `step-outputs` option for 
 
-INSERT STEP OUTPUTS EXAMPLE.
+<!-- TODO: INSERT STEP OUTPUTS EXAMPLE. -->
 
 #### Profile
 The profile option will attempt to use the credentials from the specified `input-profile` to assume the role you
@@ -247,22 +250,37 @@ by default; so you have to explicitly pass in these step outputs wherever you ne
 you have several distinct roles to assume in the same action and you want to ensure they are kept separate.
 
 Example
-INSERT EXAMPLE OF ASSUMING SEVERAL ROLES
+<!-- TODO: INSERT EXAMPLE OF ASSUMING SEVERAL ROLES -->
 
 #### Profile
 `aws-profile`: string; provide a name of a profile to create. writes credentials to ~/.aws/credentials and
 ~/.aws/config files (or whichever files are specified in the `AWS_SHARED_CREDENTIALS_FILE` and `AWS_CONFIG_FILE`
 environment variables). Name cannot contain whitespace, square brackets, or slashes. When this option is set,
 `output-env-credentials` will be set to false unless you manually set it to true. (If `output-env-credentials is
-manually set to true while using a profile, the `AWS_PROFILE` variable will also be written to the environment). USE
-PROFILES WITH CAUTION IN NON-EPHEMERAL ENVIRONMENTS (e.g. self-hosted runners)
+manually set to true while using a profile, the `AWS_PROFILE` variable will also be written to the environment). 
+
+_Note: When writing profiles, the action will preserve existing profile sections
+in the credentials and config files. However, comments in these files will not
+be preserved._
+
+_Caution: Writing to the AWS configuration file means that credentials will
+persist in the execution environment even after the action cleanup step. Use
+extreme care to ensure that this is safe in your environment and you do not leak
+valid credentials unintentionally. Writing to configuration files is intended
+for unusual authentication scenarios._
+
+<!-- TODO: INSERT EXAMPLE OF PROFILE OUTPUT -->
+
+For using profiles with static IAM User Credentials or when using one role to
+assume another, role chaining is needed: 
+<!-- TODO: see why this was a limitation, see if we can fix this? -->
 
 `overwrite-aws-profile`: boolean; requires `aws-profile` to be set. when this variable is set to true, the action will
 overwrite any existing profile with the same name (instead of erroring).
 
 This output option can be useful for assuming several distinct roles in the same action (while keeping them separate).
 
-INSERT EXAMPLE OF PROFILE OUTPUT
+
 
 
 ## Security Recommendations
@@ -300,9 +318,269 @@ instead of a role.)
 
 Here are some other ways the action can be configured.
 
-#### Role Session Names
+### Role Session Names
 A [role session name](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html#condition-keys-sts)
 can be specified using the `role-session-name` input. Role session names can make auditing your logs easier. If no
 input is provided, a default role session name of `GitHubActions` will be used.
 
-#### Session Tagging
+_Note: you might find it helpful to set the `role-session-name` to
+`${{ github.run_id }}` so as to clarify in audit logs which AWS actions were
+performed by which workflow run._
+
+### Session Tagging
+When using the action with any Credential Sources other than OIDC or Web Identity Token Files,
+[session tagging](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_session-tags.html) will be used by default.
+(OIDC and Web Identity Token Files call AssumeRoleWithWebIdentity, which doesn't support passing tags as parameters;
+this is a limitation of the STS Service. Session tagging requires a claim format which neither GitHub OIDC nor EKS
+Web Identity Token Files support). 
+
+The session will be tagged with the following tags:
+
+| Key             | Value                   | Type      |
+| --------------- | ----------------------- | --------- |
+| GitHub          | "Actions"               | Default   |
+| Repository      | GITHUB_REPOSITORY       | Default   |
+| Workflow        | GITHUB_WORKFLOW         | Default   |
+| Action          | GITHUB_ACTION           | Default   |
+| Actor           | GITHUB_ACTOR            | Default   |
+| Commit          | GITHUB_SHA              | Default   |
+| Branch          | GITHUB_REF              | Default   |
+| EventName       | GITHUB_EVENT_NAME       | Droppable |
+| BaseRef         | GITHUB_BASE_REF         | Droppable |
+| HeadRef         | GITHUB_HEAD_REF         | Droppable |
+| RunId           | GITHUB_RUN_ID           | Droppable |
+| Job             | GITHUB_JOB              | Droppable |
+| TriggeringActor | GITHUB_TRIGGERING_ACTOR | Droppable |
+
+(Refer to [GitHub's documentation for `GITHUB_` environment variable definitions][gh-env-vars])
+
+Tags whose source environment variable is unset are omitted (e.g., `BaseRef` and
+`HeadRef` are only set on `pull_request` events).
+
+[gh-env-vars]:
+  https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables
+
+**Default tags** are always emitted when session tags are used.
+
+**Droppable tags** are automatically added to the set of default session tags.
+If the session tags exceed the [packed size limit][packed-size-limit], these
+tags will be dropped, and the AssumeRole call will be retried. If it still
+fails, the action will error out. (It is difficult to predict the packed size
+before making the call, as session tags and session policies are compressed into
+a binary format as part of the call.)
+
+[packed-size-limit]:
+  https://docs.aws.amazon.com/IAM/latest/UserGuide/id_session-tags.html#id_session-tags_know
+
+<!-- TODO: MAYBE RE-THINK THIS LIMITATION? should we drop one at a time instead of as a group? -->
+
+#### Disable tagging
+You can disable tagging by setting `role-skip-session-tagging` to true.
+
+#### Session Tag Chaining
+To [forward session tags to subsequent sessions in a role chain][session-tag-chaining], you can use the
+`transitive-tag-keys` input to specify the keys of the tags to be passed.
+
+[session-tag-chaining]:
+  https://docs.aws.amazon.com/IAM/latest/UserGuide/id_session-tags.html#id_session-tags_role-chaining
+
+_Note that all subsequent roles in the chain must have
+`role-skip-session-tagging` set to `true`_
+<!-- TODO: WHY IS THIS NECESSARY? -->
+
+```yaml
+uses: aws-actions/configure-aws-credentials@v7
+with:
+  transitive-tag-keys: |
+    Repository
+    Workflow
+    Action
+    Actor
+```
+
+#### Custom session tags
+
+You can add custom session tags using the `custom-tags` input, which accepts a
+JSON object. Custom tags cannot override existing tags. Note that AWS allows a
+maximum of 50 tags (so you can supply a maximum of 43 custom tags), although it
+is likely that you will exceed the [packed size limit][packed-size-limit]
+before you exceed the maximum number of tags.
+
+_Note: all tag values must conform to
+[the tag requirements][sts-tag-requirements].
+Values longer than 256 characters will be truncated, and characters outside the
+allowed set will be replaced with an underscore (`_`)._
+
+[sts-tag-requirements]:
+  https://docs.aws.amazon.com/STS/latest/APIReference/API_Tag.html
+
+```yaml
+uses: aws-actions/configure-aws-credentials@v7
+with:
+  custom-tags: '{"Environment": "Production", "Team": "Platform"}'
+```
+
+### Using an HTTP Proxy
+If you need to use an HTTP proxy you can set it in the action manually with the `http-proxy` input. Additionally, this
+action will always consider the `HTTP_PROXY` environment variable when no explicit input is provided. (However, the
+`HTTPS_PROXY`) environment variable has priority over the `HTTP_PROXY` environment variable.
+<!-- TODO: make this less complicated? lol -->
+
+<details>
+<summary>Proxy configuration</summary>
+
+Manually configured proxy:
+
+```yaml
+uses: aws-actions/configure-aws-credentials@v6.3.2
+with:
+  aws-region: us-east-2
+  role-to-assume: my-github-actions-role
+  http-proxy: "http://companydomain.com:3128"
+```
+
+Proxy configured in the environment variable:
+
+```bash
+# Your environment configuration
+HTTP_PROXY="http://companydomain.com:3128"
+```
+
+</details>
+
+#### No Proxy
+When you are using an HTTP Proxy, you can specify a list of hosts to skip the proxy for with the `no-proxy` input.
+This input takes a comma-separated list.
+<!-- TODO: This might be convention for no-proxy (that it's a comma separated list?) -->
+
+### Session Policies
+IAM [Session Policies](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies.html#policies_session) allow
+you to limit the permission scope of the assumed role. You can use them in this action to scope down permissions
+without having to make changes to the IAM role.
+
+#### Inline session policies
+
+You can write an inline policy to use as a session policy for the assumed role with the `inline-session-policy` input.
+
+<details>
+<summary>Inline session policy examples</summary>
+
+The inline session policy must be provided as stringified JSON. You can write it on a single line:
+
+```yaml
+uses: aws-actions/configure-aws-credentials@v7
+with:
+  inline-session-policy: '{"Version":"2012-10-17","Statement":[{"Sid":"Stmt1","Effect":"Allow","Action":"s3:List*","Resource":"*"}]}'
+```
+
+Or you can provide it as nicely formatted JSON as well:
+
+```yaml
+uses: aws-actions/configure-aws-credentials@v7
+  inline-session-policy: >-
+    {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Sid":"Stmt1",
+       "Effect":"Allow",
+       "Action":"s3:List*",
+       "Resource":"*"
+      }
+     ]
+    }
+```
+
+</details>
+
+#### Managed session policies
+
+You can also provide the ARN(s) of IAM Managed Policies that you want to use as session policies. The policies must
+exist in the same account as the role.
+
+<details>
+<summary>Managed session policy examples</summary>
+
+```yaml
+uses: aws-actions/configure-aws-credentials@v7
+with:
+  managed-session-policies: arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess
+```
+
+And we can pass multiple managed policies likes this:
+
+```yaml
+uses: aws-actions/configure-aws-credentials@v7
+with:
+  managed-session-policies: |
+    arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess
+    arn:aws:iam::aws:policy/AmazonS3OutpostsReadOnlyAccess
+```
+
+</details>
+
+### Custom STS endpoint
+
+Use the `sts-endpoint` input to override the AWS STS endpoint URL. Use this to point to an STS-compatible API (eg.
+MinIO, LocalStack). Most users should not set this option and instead let the SDK derive the correct endpoint from the
+specified region.
+
+### Role Duration
+The default duration when assuming a role is 1 hour. You can change this by setting the `role-duration-seconds` input.
+Acceptable values range from 15 minutes (900 seconds) to 12 hours (43200 seconds).
+
+### Role Chaining (?)
+<!-- TODO: Does role chaining need a whole section? -->
+
+### Retries
+By default, this action retries a failing STS call up to 12 times (with exponential backoff). If you'd like, you can
+set the number of retries with the `retry-max-attempts` input. You can also disable retries altogether by setting
+`disable-retry: true`.
+
+### Special Characters Workaround
+Uncommonly, the secret access key returned by STS will contain certain special characters (like '-', '+', '/', or '%').
+This can cause errors with some services, like
+[AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/cli-chap-troubleshooting.html#tshoot-signature-does-not-match)
+which will return a SignatureDoesNotMatch error in these cases. Setting `special-characters-workaround: true` will test
+the credentials fetched by STS against the regex `/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]+/`; the action will then retry
+until it fetches credentials which don't match that regex.
+
+<!-- TODO: setting this flag sets disable retries to false and max retries to 12. We should probably change this. -->
+
+<!-- TODO: Should we make a troubleshooting section? Special Characters Workaround would def be in it. -->
+
+### Unset Current Credentials
+If you'd like to ensure that the existing environment doesn't interfere with a run of this action, you can set
+`unset-current-credentials: true`. This will unset any existing environment credentials before running as usual.
+<!-- TODO: rename this? (since it's for env?) or rethink how it works? -->
+
+### Use Existing Credentials
+If you'd like to use existing credentials before trying to assume new credentials, set `use-existing-credentials: true`
+. This will cause the action to exit if existing credentials are valid. 
+<!-- TODO: rethink having this? how does it work with new input credential sources?? -->
+
+### Account Allowlist
+The `allowed-account-ids` input allows you to set up an allowlist of AWS Account IDs (as a comma-delimited list). If
+this input is set and the action receives credentials for an account that's not on the allowlist, the action run will
+fail.
+
+### Action Run Timeout
+Sometimes, the action can hang when failing (instead of throwing an error). If you're running into this scenario, the
+`action-timeout-s` input might be helpful. You provide a value (in seconds) to this input; the action will then fail if
+it runs for longer than this time.
+<!-- TODO: Maybe this could be in troubleshooting too? -->
+
+### Mask Account ID
+By default, your account ID is not masked in workflow logs (since AWS does not consider account IDs to be sensitive
+information). However, if you would like, you can set `mask-aws-account-id: true` to mask it in logs.
+
+### External IDs
+You may set the
+[external ID](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_common-scenarios_third-party.html) with the
+`role-external-id` input.
+
+### Use Environment Variables as Input Values
+If you'd like, you can have the action read all its input values from the environment. Enable this behavior by setting
+`translate-env-variables: true`. Priority is given to explicitly set inputs. Use this option with caution; if your
+environment is set by other actions, this option may cause unexpected behavior.
+<!-- TODO: Note that this is a breaking change. -->
