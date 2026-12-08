@@ -55,10 +55,9 @@ Table of Contents:
 ## GitHub OIDC (Quickstart)
 We recommend using
 [GitHub's OIDC provider](https://docs.github.com/en/actions/deployment/security-hardening-your-deployments/configuring-openid-connect-in-amazon-web-services)
-to get short-lived AWS credentials needed for your actions. When using OIDC, you
-configure IAM to accept JWTs from GitHub's OIDC endpoint. This action will then
-create a JWT unique to the workflow run using the OIDC endpoint, and it will use
-the JWT to assume the specified role with short-term credentials.
+to get short-lived AWS credentials needed for your actions. When using OIDC, you configure IAM to accept JWTs from
+GitHub's OIDC endpoint. This action will then create a JWT unique to the workflow run using the OIDC endpoint, and it
+will use the JWT to assume the specified role with short-term credentials.
 
 Steps:
 1. Set up an IAM Identity Provider in your AWS Account:
@@ -221,7 +220,7 @@ Using the `step-outputs` option for
 <!-- TODO: INSERT STEP OUTPUTS EXAMPLE. -->
 
 #### Profile
-The profile option will attempt to use the credentials from the specified `input-profile` to assume the role you
+The profile option will attempt to use the credentials from the specified `aws-source-profile` to assume the role you
 provide. The action will check the `~/.aws/credentials` and `~/.aws/config` files (or whichever files are specified in
 the `AWS_SHARED_CREDENTIALS_FILE` and `AWS_CONFIG_FILE` environment variables).
 
@@ -253,26 +252,22 @@ Example
 <!-- TODO: INSERT EXAMPLE OF ASSUMING SEVERAL ROLES -->
 
 #### Profile
-`aws-profile`: string; provide a name of a profile to create. writes credentials to ~/.aws/credentials and
+`aws-destination-profile`: string; provide a name of a profile to create. writes credentials to ~/.aws/credentials and
 ~/.aws/config files (or whichever files are specified in the `AWS_SHARED_CREDENTIALS_FILE` and `AWS_CONFIG_FILE`
 environment variables). Name cannot contain whitespace, square brackets, or slashes. When this option is set,
 `output-env-credentials` will be set to false unless you manually set it to true. (If `output-env-credentials is
 manually set to true while using a profile, the `AWS_PROFILE` variable will also be written to the environment). 
 
-_Note: When writing profiles, the action will preserve existing profile sections
-in the credentials and config files. However, comments in these files will not
-be preserved._
+_Note: When writing profiles, the action will preserve existing profile sections in the credentials and config files.
+However, comments in these files will not be preserved._
 
-_Caution: Writing to the AWS configuration file means that credentials will
-persist in the execution environment even after the action cleanup step. Use
-extreme care to ensure that this is safe in your environment and you do not leak
-valid credentials unintentionally. Writing to configuration files is intended
-for unusual authentication scenarios._
+_Caution: Writing to the AWS configuration file means that credentials will persist in the execution environment even
+after the action cleanup step. Use extreme care to ensure that this is safe in your environment and you do not leak
+valid credentials unintentionally. Writing to configuration files is intended for unusual authentication scenarios._
 
 <!-- TODO: INSERT EXAMPLE OF PROFILE OUTPUT -->
 
-For using profiles with static IAM User Credentials or when using one role to
-assume another, role chaining is needed: 
+For using profiles with static IAM User Credentials or when using one role to assume another, role chaining is needed: 
 <!-- TODO: see why this was a limitation, see if we can fix this? -->
 
 `overwrite-aws-profile`: boolean; requires `aws-profile` to be set. when this variable is set to true, the action will
@@ -323,9 +318,8 @@ A [role session name](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference
 can be specified using the `role-session-name` input. Role session names can make auditing your logs easier. If no
 input is provided, a default role session name of `GitHubActions` will be used.
 
-_Note: you might find it helpful to set the `role-session-name` to
-`${{ github.run_id }}` so as to clarify in audit logs which AWS actions were
-performed by which workflow run._
+_Note: you might find it helpful to set the `role-session-name` to `${{ github.run_id }}` so as to clarify in audit
+logs which AWS actions were performed by which workflow run._
 
 ### Session Tagging
 When using the action with any Credential Sources other than OIDC or Web Identity Token Files,
@@ -363,11 +357,9 @@ Tags whose source environment variable is unset are omitted (e.g., `BaseRef` and
 **Default tags** are always emitted when session tags are used.
 
 **Droppable tags** are automatically added to the set of default session tags.
-If the session tags exceed the [packed size limit][packed-size-limit], these
-tags will be dropped, and the AssumeRole call will be retried. If it still
-fails, the action will error out. (It is difficult to predict the packed size
-before making the call, as session tags and session policies are compressed into
-a binary format as part of the call.)
+If the session tags exceed the [packed size limit][packed-size-limit], these tags will be dropped, and the AssumeRole
+call will be retried. If it still fails, the action will error out. (It is difficult to predict the packed size before
+making the call, as session tags and session policies are compressed into a binary format as part of the call.)
 
 [packed-size-limit]:
   https://docs.aws.amazon.com/IAM/latest/UserGuide/id_session-tags.html#id_session-tags_know
@@ -459,7 +451,6 @@ you to limit the permission scope of the assumed role. You can use them in this 
 without having to make changes to the IAM role.
 
 #### Inline session policies
-
 You can write an inline policy to use as a session policy for the assumed role with the `inline-session-policy` input.
 
 <details>
@@ -494,7 +485,6 @@ uses: aws-actions/configure-aws-credentials@v7
 </details>
 
 #### Managed session policies
-
 You can also provide the ARN(s) of IAM Managed Policies that you want to use as session policies. The policies must
 exist in the same account as the role.
 
@@ -520,7 +510,6 @@ with:
 </details>
 
 ### Custom STS endpoint
-
 Use the `sts-endpoint` input to override the AWS STS endpoint URL. Use this to point to an STS-compatible API (eg.
 MinIO, LocalStack). Most users should not set this option and instead let the SDK derive the correct endpoint from the
 specified region.
@@ -584,3 +573,9 @@ If you'd like, you can have the action read all its input values from the enviro
 `translate-env-variables: true`. Priority is given to explicitly set inputs. Use this option with caution; if your
 environment is set by other actions, this option may cause unexpected behavior.
 <!-- TODO: Note that this is a breaking change. -->
+
+### Action Cleanup
+By default, the action runs a post-job cleanup step that removes credentials from the environment. (Specifically, it
+exports a new value of '' for all environment variables that were output; cleanup only occurs if env vars were
+written). If you'd like to disable this, set `aws-skip-cleanup-step: true`. NOTE THAT THIS SHOULD BE USED WITH CAUTION;
+disabling cleanup can put you at risk of leaking your credentials.
