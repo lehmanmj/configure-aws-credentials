@@ -155,10 +155,26 @@ This example would try to assume the role using OIDC; if OIDC didn't work, it wo
 credentials. If environment credentials didn't work, it would attempt to use the Container Credential Provider (and
 fail if that also failed).
 
+### Self-Hosted Runners
+
+If you are running GitHub Actions in a self-hosted runner using an AWS Service (such as EKS, EC2, or ECS) and you have
+properly configured the service, credentials should be available by default; the AWS CLI will fetch credentials using
+the AWS_CONTAINER_CREDENTIALS_FULL_URI or AWS_CONTAINER_CREDENTIALS_RELATIVE_URI environment variables. However, you
+may still want to use this action if you need to export those credentials for use with other tools in your workflow.
+You may also want to use this action in scenarios where you need to use that 'default' role to assume another role.
+
+These scenarios will probably involve using the `Web Identity Token File`, `Container Credential Provider`, or `Instance
+Metadata Service` credential sources.
+
+To export credentials, simply run the action with `role-to-assume` set to the default role of the container (and the
+appropriate credential source).
+
 #### OIDC
-The OIDC option will create a JWT using GitHub's OIDC endpoint, and then use that JWT to assume the specified role
-(using AssumeRoleWithWebIdentity). You must have created an IAM Identity Provider that trust's GitHub's OIDC endpoint
-in your AWS account.
+The OIDC option will create a JSON Web Token (JWT) using GitHub's OIDC endpoint, and then use that JWT to assume the
+specified role (using AssumeRoleWithWebIdentity). You must have created an IAM Identity Provider that trusts GitHub's
+OIDC endpoint in your AWS account.
+
+When using OIDC, your job needs to have the `id-token: write` permission.
 
 ##### Audience
 <!-- TODO: WRITE ABOUT AUDIENCE -->
@@ -168,7 +184,9 @@ in your AWS account.
 
 #### Web Identity Token File
 The Web Identity Token File option reads a JWT from the filepath you provide and uses that JWT to assume the specified
-role (using AssumeRoleWithWebIdentity).
+role (using AssumeRoleWithWebIdentity). This option can be used with
+[IAM roles for service accounts](https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html)
+(on EKS). (It may also work with other sources of JWTs).
 
 Example:
 ```yaml
@@ -184,6 +202,9 @@ jobs:
           aws-region: us-east-1
           web-identity-token-file: /var/run/secrets/eks.amazonaws.com/serviceaccount/token  # default location for Web Identity Token File on an EKS Pod
 ```
+
+`/var/run/secrets/eks.amazonaws.com/serviceaccount/token` is usually the location for this file on an EKS Pod; if yours
+isn't located there, check the `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` variable to find its location.
 
 #### Container Credential Provider
 This option should be used with
@@ -356,10 +377,10 @@ Tags whose source environment variable is unset are omitted (e.g., `BaseRef` and
 
 **Default tags** are always emitted when session tags are used.
 
-**Droppable tags** are automatically added to the set of default session tags.
-If the session tags exceed the [packed size limit][packed-size-limit], these tags will be dropped, and the AssumeRole
-call will be retried. If it still fails, the action will error out. (It is difficult to predict the packed size before
-making the call, as session tags and session policies are compressed into a binary format as part of the call.)
+**Droppable tags** are automatically added to the set of default session tags. If the session tags exceed the
+[packed size limit][packed-size-limit], these tags will be dropped, and the AssumeRole call will be retried. If it
+still fails, the action will error out. (It is difficult to predict the packed size before making the call, as session
+tags and session policies are compressed into a binary format as part of the call.)
 
 [packed-size-limit]:
   https://docs.aws.amazon.com/IAM/latest/UserGuide/id_session-tags.html#id_session-tags_know
@@ -579,3 +600,37 @@ By default, the action runs a post-job cleanup step that removes credentials fro
 exports a new value of '' for all environment variables that were output; cleanup only occurs if env vars were
 written). If you'd like to disable this, set `aws-skip-cleanup-step: true`. NOTE THAT THIS SHOULD BE USED WITH CAUTION;
 disabling cleanup can put you at risk of leaking your credentials.
+
+
+## Compatibility with non-GitHub Actions environments
+
+This action has been sucessfully tested with
+Codeberg/[Forgejo Actions](https://forgejo.org/docs/next/user/actions/overview/)
+and should be generally compatible with any CI/CD environment that sets the
+correct `GITHUB_` environment variables. For use with Foregejo, please review
+the
+[runner differences with GitHub's action runners][forgejo-gh-differences].
+
+[forgejo-gh-differences]:
+  https://forgejo.org/docs/next/user/actions/github-actions/#known-list-of-differences
+The main difference to be aware of is that Forgejo uses the
+`enable-openid-connect` flag to enable OIDC instad of GitHub's `id-token: write`
+permission. Forgejo also uses a slightly different syntax for the workflow
+definition file, omitting some subkeys.
+
+For OIDC use, the issuer name for the IAM IdP for GitHub Actions is
+`token.actions.githubusercontent.com`. For Forgejo Actions it is
+`[foregejo instance url]/api/actions`. As an example, Codeberg would use
+`codeberg.org/api/actions` as the issuer URL when configuring the IAM Identity
+Provider. The audience would still be `sts.amazonaws.com` by default.
+
+## License
+
+This code is made available under the MIT license.
+
+## Security Disclosures
+
+If you would like to report a potential security issue in this project, please
+do not create a GitHub issue. Instead, please follow the instructions
+[on the vulnerability reporting page](https://aws.amazon.com/security/vulnerability-reporting/)
+or [email AWS security](mailto:aws-security@amazon.com) directly.
