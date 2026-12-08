@@ -25,6 +25,7 @@ const ROLE_SESSION_NAME_REGEX = /^[\w+=,.@-]*$/;
 
 export async function run() {
   try {
+    console.log(`HTTP Proxy input variable = ${core.getInput('http-proxy', { required: false })}`);
     if (getBooleanInput('translate-env-variables', { required: false, default: true })) {
       translateEnvVariables();
     }
@@ -48,6 +49,7 @@ export async function run() {
     const roleSkipSessionTagging = getBooleanInput('role-skip-session-tagging', { required: false });
     const transitiveTagKeys = core.getMultilineInput('transitive-tag-keys', { required: false });
     const proxyServer = core.getInput('http-proxy', { required: false }) || process.env.HTTP_PROXY;
+    console.log(`proxy we have as the customer's input: ${proxyServer}`);
     const customTags = core.getInput('custom-tags', { required: false });
     const inlineSessionPolicy = core.getInput('inline-session-policy', { required: false });
     const managedSessionPolicies = core.getMultilineInput('managed-session-policies', { required: false }).map((p) => {

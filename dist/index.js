@@ -78868,6 +78868,7 @@ var REGION_REGEX = /^[a-z0-9-]+$/g;
 var ROLE_SESSION_NAME_REGEX = /^[\w+=,.@-]*$/;
 async function run() {
   try {
+    console.log(`HTTP Proxy input variable = ${getInput("http-proxy", { required: false })}`);
     if (getBooleanInput("translate-env-variables", { required: false, default: true })) {
       translateEnvVariables();
     }
@@ -78888,6 +78889,7 @@ async function run() {
     const roleSkipSessionTagging = getBooleanInput("role-skip-session-tagging", { required: false });
     const transitiveTagKeys = getMultilineInput("transitive-tag-keys", { required: false });
     const proxyServer = getInput("http-proxy", { required: false }) || process.env.HTTP_PROXY;
+    console.log(`proxy we have as the customer's input: ${proxyServer}`);
     const customTags = getInput("custom-tags", { required: false });
     const inlineSessionPolicy = getInput("inline-session-policy", { required: false });
     const managedSessionPolicies = getMultilineInput("managed-session-policies", { required: false }).map((p3) => {
