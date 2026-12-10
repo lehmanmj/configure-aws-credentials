@@ -384,7 +384,7 @@ jobs:
         with:
           role-to-assume: MyIRSARole
           aws-region: us-east-1
-          web-identity-token-file: /var/run/secrets/eks.amazonaws.com/serviceaccount/token  # default location for Web Identity Token File on an EKS Pod
+          web-identity-token-file: /var/run/secrets/eks.amazonaws.com/serviceaccount/token
 ```
 
 `/var/run/secrets/eks.amazonaws.com/serviceaccount/token` is usually the
@@ -430,11 +430,30 @@ The action will then use those credentials to assume the role you provide as the
 Note that access keys should not be hardcoded in your repo; store access keys as
 GitHub Secrets.
 
-<!-- TODO: INSERT SECRET EXAMPLE. -->
+<details>
+<summary>Example: assuming a role with credentials from GitHub Secrets</summary>
 
-Using the `step-outputs` option for TODO INSERT STEP OUTPUTS EXAMPLE
+```yaml
+  steps:
+    - name: Assume role from secrets
+      uses: aws-actions/configure-aws-credentials@v7
+      with:
+        role-to-assume: myRoleToAssume
+        aws-region: us-west-2
+        credential-source: ['Explicit Credentials']
+        aws-access-key-id: ${{ secrets.MY_ACCESS_KEY_ID }}
+        aws-secret-access-key: ${{ secrets.MY_SECRET_ACCESS_KEY }}
+    - name: Do some stuff
+      run: |
+        # Your commands that require credentials
+        aws sts get-caller-identity
+   ```
 
-<!-- TODO: INSERT STEP OUTPUTS EXAMPLE. -->
+</details>
+
+See the Step Outputs section for an [example](#step-outputs) of using
+`output-step-credentials` to assume a second role with explicit credentials
+from a first.
 
 ### Profile <!-- markdownlint-disable-line no-duplicate-heading -->
 
@@ -469,14 +488,52 @@ your existing environment.
 
 ### Step Outputs
 
-`output-credentials`: boolean; exports credentials as step outputs. Note that
-the AWS CLI will not pick up step outputs by default; so you have to explicitly
-pass in these step outputs wherever you need them. This option can be useful if
-you have several distinct roles to assume in the same action and you want to
+`output-step-credentials`: boolean; exports credentials as step outputs. Note
+that credentials cannot be directly passed into the AWS CLI (since it takes env
+variables); you must explicitly pass in these step outputs to tools which need
+the credentials. This option can be useful if you would like to role chain, or
+if you have several distinct roles to assume in the same action and you want to
 ensure they are kept separate.
 
-Example
-TODO: INSERT EXAMPLE OF ASSUMING SEVERAL ROLES
+<details>
+<summary>Example: role chains without modifying environment</summary>
+
+```yaml
+  # Need ID token write permission to use OIDC
+  permissions:
+    id-token: write
+
+  jobs:
+    run_job_with_aws:
+      runs-on: ubuntu-latest
+      steps:
+        - name: Get Credentials for Role A
+          id: role-A-creds
+          uses: aws-actions/configure-aws-credentials@v7
+          with:
+             role-to-assume: roleA
+             aws-region: us-west-2
+             credential-source: ['OIDC']
+             output-step-credentials: true     #export credential vars as outputs of this step
+             output-env-credentials: false     #don't change the environment
+        - name: Get Credentials for Role B
+          id: role-B-credentials
+          uses: aws-actions/configure-aws-credentials@v7
+          with:
+            role-to-assume: roleB
+            aws-region: us-west-2
+            credential-source: ['Explicit Credentials']
+            aws-access-key-id: ${{ steps.role-A-creds.outputs.aws-access-key-id }}
+            aws-secret-access-key: ${{ steps.role-A-creds.outputs.aws-secret-access-key }}
+            aws-session-token: ${{ steps.role-A-creds.outputs.aws-session-token }}
+        - name: Do some stuff with Role B
+          run: |
+            # Your commands that require roleB
+            aws sts get-caller-identity
+          ## cli call uses Role B credentials since they're in the environment
+   ```
+
+</details>
 
 ### Profile <!-- markdownlint-disable-line no-duplicate-heading -->
 
@@ -502,7 +559,41 @@ extreme care to ensure that this is safe in your environment and you do not leak
 valid credentials unintentionally. Writing to configuration files is intended
 for unusual authentication scenarios.*
 
-TODO: INSERT EXAMPLE OF PROFILE OUTPUT
+<details>
+<summary>Example: Multiple Distinct Profiles</summary>
+
+  ```yaml
+    - name: Configure AWS Credentials for Dev
+      uses: aws-actions/configure-aws-credentials@v7
+      with:
+        aws-region: us-east-1
+        role-to-assume: arn:aws:iam::111111111111:role/dev-role
+        aws-destination-profile: dev
+        credential-source: ...
+    - name: Configure AWS Credentials for Prod
+      uses: aws-actions/configure-aws-credentials@v7
+      with:
+        aws-region: us-west-2
+        role-to-assume: arn:aws:iam::222222222222:role/prod-role
+        aws-destination-profile: prod
+        credential-source: ...
+    - name: Use multiple profiles
+      run: |
+        # Check caller identity for dev account
+        aws sts get-caller-identity --profile dev
+
+        # Check caller identity for prod account
+        aws sts get-caller-identity --profile prod
+
+        # Deploy to dev using CDK
+        cdk deploy --profile dev
+        ...
+  ```
+
+This example shows how profiles can be useful for assuming multiple distinct
+roles which are used for different purposes in a single workflow.
+
+</details>
 
 `overwrite-aws-profile`: boolean; requires `aws-destination-profile` to be set.
 when this variable is set to true, the action will overwrite any existing
@@ -578,7 +669,7 @@ a binary format as part of the call.)
 [packed-size-limit]:
   https://docs.aws.amazon.com/IAM/latest/UserGuide/id_session-tags.html#id_session-tags_know
 
-TODO: DESIGN FOR DROPPING TAGS ONE AT A TIME IN SMART ORDR
+TODO: DESIGN FOR DROPPING TAGS ONE AT A TIME IN SMART ORDER
 
 #### Disable tagging
 
@@ -595,8 +686,8 @@ specify the keys of the tags to be passed.
 
 *Note that all subsequent roles in the chain must have
 `role-skip-session-tagging` set to `true`*
-TODO CHANGE THIS DESIGN
-<!-- TODO: CHANGE THIS. This is b/c our tags were all or nothing. We can just
+TODO CHANGE THIS DESIGN (since we're redesigning tag dropping)
+<!-- CHANGE THIS. This is b/c our tags were all or nothing. We can just
 rewrite the logic so that we still pass the non-transitive tags (and just don't
 pass the ones that they want to stay transitive )
 
@@ -659,9 +750,8 @@ with:
 
 When you are using an HTTP Proxy, you can specify a list of hosts to bypass the
 proxy with the `no-proxy` input. This input takes a comma-separated list of
-hosts/domains/IPs following
-[node:http's format](https://nodejs.org/api/http.html#no_proxy-format).
-<!-- TODO: confirm that we actually do follow node:http's format for noproxy -->
+hosts/domains/IPs.
+<!-- TODO: fix it so that we support hosts/lowercasing? -->
 
 ### Session Policies
 
@@ -775,19 +865,9 @@ unset any existing environment credentials before running as usual.
 
 If you'd like to use existing credentials before trying to assume new
 credentials, set `use-existing-credentials: true` . The action will check for
-credentials using the `credential-source` inputted, and exit if it finds valid
-credentials. If none are found, it will fetch new credentials as normal.
-
-<!--
-TODO: ask Ian how he thinks this should work; should we go down list of
-creds first and then assume role if none of those work? Should we check first in
-list, then try assume with that source (if none found), then check second in
-list (if assume didn't work), etc?
-
-Or should we only check for the specified role to assume?
-
-DOCUMENT IF THIS IS BREAKING CHANGE
--->
+credentials using each `credential-source` inputted in order, and exit if it
+finds valid credentials. If none are found, it will fetch new credentials as
+normal.
 
 ### Account Allowlist
 
@@ -831,9 +911,6 @@ environment variables that were output; cleanup only occurs if env vars were
 written). If you'd like to disable this, set `aws-skip-cleanup-step: true`. NOTE
 THAT THIS SHOULD BE USED WITH CAUTION; disabling cleanup can put you at risk of
 leaking your credentials.
-
-<!-- TODO: NOTE in migration guide that skipping cleanup is now an input instead
-of env var-->
 
 ### Deprecated Options
 

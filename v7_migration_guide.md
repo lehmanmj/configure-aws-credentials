@@ -21,7 +21,10 @@
   renamed to `aws-destination-profile`
     - this is to prevent confusion with the new `aws-source-profile` input
       (which reads a profile as a credential source)
-- `role-chaining` input is no longer needed when using output profiles with
-  static creds or actual role-chaining lol
+- `role-chaining` input is no longer needed when using destination profiles with
+  static credentials or when chaining roles
+- `force-skip-oidc` input is deprecated
+- `output-credentials` has been renamed to `output-step-credentials` (to more
+  clearly describe what it actually does)
 - SKIP CLEANUP
 - DROPPABLE TAGS REWORK
