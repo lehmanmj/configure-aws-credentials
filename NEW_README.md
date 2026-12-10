@@ -9,24 +9,11 @@ actions/workflows.
 > DATE), see THIS DOC TODO INSERT LINK for notes on the changes and a migration
 > guide.
 
-## Versioning
-
-Starting with version 5.0.0, this action uses semantic-style release tags and
-[immutable releases][immutable-releases].
-
-[immutable-releases]:
-  https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases
-
-A floating version tag (vN) is also provided for convenience: this tag will move
-to the latest major version (vN -> vN.2.1, vM -> vM.0.0, etc.).
-
-We recommend users pin to a release tag or SHA as the `main` branch is not
-guaranteed to be stable.
-
 ## Getting Started
 
 To start using Configure AWS Credentials, follow our
-[Quickstart guide](#github-oidc-quickstart) for GitHub OIDC.
+[Quickstart guide](#github-oidc-quickstart) for GitHub OIDC, or look at some
+[other common scenarios](#other-common-scenarios).
 
 We also recommend that all users follow our
 [security recommendations](#security-recommendations).
@@ -36,30 +23,34 @@ To learn more about the action, read about the options for
 [supported credential sources](#input-credential-sources), or see our
 [options reference](#options-reference) for all other configurable settings.
 
-<!-- TODO: FIX THIS ToC -->
-Table of Contents:
+Finally, if you have problems, check out the [troubleshooting](#troubleshooting)
+section
+
+<details>
+<summary>README Table of Contents:</summary>
 
 - GitHub OIDC (Quickstart)
+- Other Common Scenarios
+    - Role Chaining
+    - Self Hosted Runners
+- Security Recommendations
 - Input Credential Sources
-    - OIDC and Web Identity Token Files
-        - Web Identities
-        - Files
-    - Explicit Credentials
-        - Sources
-            - Explicitly Passed In
-            - Check Env?
-        - Types
-            - Access Key ID, Secret Access Key (assume user)
-            - Access Key ID, Secret Access Key, Session Token (assume role)
-            - Profile
-    - Instance Metadata Service
+    - OIDC
+    - Web Identity Token Files
     - Container Credential Provider
+    - Instance Metadata Service
+    - env
+    - Explicit Credentials
+    - Profile
 - Output Options
     - Environment
     - Step Outputs
     - Profiles
-- Security Recommendations
 - Options Reference
+- Troubleshooting
+- Miscellaneous
+
+</details>
 
 ## GitHub OIDC (Quickstart)
 
@@ -122,7 +113,7 @@ Steps:
        runs-on: ubuntu-latest
        steps:
          - name: Configure AWS Credentials
-           uses: aws-actions/configure-aws-credentials@v6.3.2
+           uses: aws-actions/configure-aws-credentials@v7
            with:
               role-to-assume: <Role ARN you created in step 2>
               aws-region: <AWS Region you want to use>               #required
@@ -137,6 +128,107 @@ Steps:
   workflow. (AWS_REGION, AWS_DEFAULT_REGION, AWS_ACCESS_KEY_ID,
   AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN). Now, other jobs (or tools such as
   AWS CLI) can access them.
+
+## Other Common Scenarios
+
+### Role Chaining
+
+[Role chaining](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html#id_roles_terms-and-concepts)
+is when you use one role to assume another role. Using this action to role
+chain is simple; just run the action to assume your first role, and then use
+the credentials returned by that first run as your credential source for the
+next run.
+
+Here is an example of how to use the action for role-chaining:
+
+<details>
+<summary>Role Chaining Example</summary>
+
+```yaml
+  # Need ID token write permission to use OIDC
+  permissions:
+    id-token: write
+
+  jobs:
+    run_job_with_aws:
+      runs-on: ubuntu-latest
+      steps:
+        - name: Get Credentials for Role A
+          uses: aws-actions/configure-aws-credentials@v7
+          with:
+             role-to-assume: roleA
+             aws-region: us-west-2
+             credential-source: ['OIDC']
+        - name: Do some stuff
+          run: |
+            # Your commands that require roleA
+            aws sts get-caller-identity
+            ...
+        - name: Get Credentials for Role B
+          uses: aws-actions/configure-aws-credentials@v7
+          with:
+            role-to-assume: roleB         #trust policy of roleB should allow assumption by roleA
+            aws-region: us-west-2
+            credential-source: ['env']    #since first run of the action exported roleA's creds to env vars
+        - name: Do some more stuff
+          run: |
+            # Your commands that require roleB
+            aws sts get-caller-identity
+            ...
+   ```
+
+</details>
+
+### Self-Hosted Runners
+
+If you are running GitHub Actions in a self-hosted runner using an AWS Service
+(such as EKS, EC2, or ECS) and you have properly configured the service,
+credentials should be available by default; the AWS CLI will fetch credentials
+using the AWS_CONTAINER_CREDENTIALS_FULL_URI or
+AWS_CONTAINER_CREDENTIALS_RELATIVE_URI environment variables. However, you may
+still want to use this action if you need to export those credentials for use
+with other tools in your workflow. You may also want to use this action in
+scenarios where you need to use that 'default' role to assume another role.
+
+These scenarios will probably involve using the `Web Identity Token File`,
+`Container Credential Provider`, or `Instance Metadata Service` credential
+sources.
+
+To export credentials, simply run the action with `role-to-assume` set to the
+default role of the container (and the appropriate credential source).
+
+To assume another role from the default role, just run the action with
+`role-to-assume` set to the other role (and the appropriate credential source).
+
+## Security Recommendations
+
+- Use temporary credentials when possible. OIDC is recommended because it
+  provides temporary credentials and it's easy to set up.
+- If you must use long-lived credentials, be sure to periodically rotate them.
+- Use
+  [conditions](https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html#use-policy-conditions)
+  to restrict role access to only the workflows which should have access.
+- Do not store credentials in your repository's code. Consider using
+  [git-secrets](https://github.com/awslabs/git-secrets) to prevent committing
+  secrets to your repository.
+- [Grant least privilege](https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html#grant-least-privilege)
+  to your workflows. Grant only those permissions that are necessary for the
+  workflow to run.
+- [Monitor the activity](https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html#keep-a-log)
+  of the credentials used in workflows.
+- Store sensitive information in a secure way, such as using
+  [AWS Secrets Manager](https://aws.amazon.com/secrets-manager/) or
+  [GitHub Secrets][gh-secrets].
+- Be especially careful about running Actions in non-ephemeral environments, or
+  [triggering workflows on `pull_request_target`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request_target)
+  events.
+- Follow [GitHub's security best practices][gh-security] for using third-party
+  actions.
+
+[gh-secrets]:
+  https://docs.github.com/en/actions/security-guides/encrypted-secrets
+[gh-security]:
+  https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions
 
 ## Input Credential Sources
 
@@ -158,8 +250,8 @@ Our supported credential sources are:
     - used for EKS Pod Identity and ECS Task IAM Role
 - 'Instance Metadata Service'
     - used for EC2 instance profiles
-- 'Env'
-    - Checks the environment for credentials
+- 'env'
+    - Checks the environment for credentials; can be useful for role chaining
 - 'Explicit Credentials'
     - uses existing credentials (explicitly provided as inputs for this step);
     use with GitHub Secrets or Step Outputs of an earlier run of this action
@@ -186,24 +278,6 @@ would attempt to use environment credentials. If environment credentials didn't
 work, it would attempt to use the Container Credential Provider (and fail if
 that also failed).
 
-### Self-Hosted Runners <!-- TODO: should this section live somewhere else?-->
-
-If you are running GitHub Actions in a self-hosted runner using an AWS Service
-(such as EKS, EC2, or ECS) and you have properly configured the service,
-credentials should be available by default; the AWS CLI will fetch credentials
-using the AWS_CONTAINER_CREDENTIALS_FULL_URI or
-AWS_CONTAINER_CREDENTIALS_RELATIVE_URI environment variables. However, you may
-still want to use this action if you need to export those credentials for use
-with other tools in your workflow. You may also want to use this action in
-scenarios where you need to use that 'default' role to assume another role.
-
-These scenarios will probably involve using the `Web Identity Token File`,
-`Container Credential Provider`, or `Instance Metadata Service` credential
-sources.
-
-To export credentials, simply run the action with `role-to-assume` set to the
-default role of the container (and the appropriate credential source).
-
 ### OIDC
 
 The OIDC option will create a JSON Web Token (JWT) using GitHub's OIDC endpoint,
@@ -222,6 +296,7 @@ changing the audience might be necessary. Do this by setting the `audience`
 input, like in the following example:
 
 <details>
+<summary>China Audience Example</summary>
 
 ```yaml
 - name: Configure AWS Credentials for China region audience
@@ -357,7 +432,7 @@ GitHub Secrets.
 
 <!-- TODO: INSERT SECRET EXAMPLE. -->
 
-Using the `step-outputs` option for
+Using the `step-outputs` option for TODO INSERT STEP OUTPUTS EXAMPLE
 
 <!-- TODO: INSERT STEP OUTPUTS EXAMPLE. -->
 
@@ -401,7 +476,7 @@ you have several distinct roles to assume in the same action and you want to
 ensure they are kept separate.
 
 Example
-<!-- TODO: INSERT EXAMPLE OF ASSUMING SEVERAL ROLES -->
+TODO: INSERT EXAMPLE OF ASSUMING SEVERAL ROLES
 
 ### Profile <!-- markdownlint-disable-line no-duplicate-heading -->
 
@@ -414,6 +489,9 @@ unless you manually set it to true. (If
 `output-env-credentials` is manually set to true while using a profile,
 the`AWS_PROFILE` variable will also be written to the environment).
 
+This output option can be useful for assuming several distinct roles in the same
+action (while keeping them separate).
+
 *Note: When writing profiles, the action will preserve existing profile sections
 in the credentials and config files. However, comments in these files will not
 be preserved.*
@@ -424,55 +502,18 @@ extreme care to ensure that this is safe in your environment and you do not leak
 valid credentials unintentionally. Writing to configuration files is intended
 for unusual authentication scenarios.*
 
-<!-- TODO: INSERT EXAMPLE OF PROFILE OUTPUT -->
+TODO: INSERT EXAMPLE OF PROFILE OUTPUT
 
-For using profiles with static IAM User Credentials or when using one role to
-assume another, role chaining is needed:
-<!-- TODO: see why this was a limitation, see if we can fix this? -->
-
-`overwrite-aws-profile`: boolean; requires `aws-profile` to be set. when this
-variable is set to true, the action will overwrite any existing profile with the
-same name (instead of erroring).
-
-This output option can be useful for assuming several distinct roles in the same
-action (while keeping them separate).
-
-## Security Recommendations
-
-- Use temporary credentials when possible. OIDC is recommended because it
-  provides temporary credentials and it's easy to set up.
-- If you must use long-lived credentials, be sure to periodically rotate them.
-- Use
-  [conditions](https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html#use-policy-conditions)
-  to restrict role access to only the workflows which should have access.
-- Do not store credentials in your repository's code. Consider using
-  [git-secrets](https://github.com/awslabs/git-secrets) to prevent committing
-  secrets to your repository.
-- [Grant least privilege](https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html#grant-least-privilege)
-  to your workflows. Grant only those permissions that are necessary for the
-  workflow to run.
-- [Monitor the activity](https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html#keep-a-log)
-  of the credentials used in workflows.
-- Store sensitive information in a secure way, such as using
-  [AWS Secrets Manager](https://aws.amazon.com/secrets-manager/) or
-  [GitHub Secrets][gh-secrets].
-- Be especially careful about running Actions in non-ephemeral environments, or
-  [triggering workflows on `pull_request_target`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request_target)
-  events.
-- Follow [GitHub's security best practices][gh-security] for using third-party
-  actions.
-
-[gh-secrets]:
-  https://docs.github.com/en/actions/security-guides/encrypted-secrets
-[gh-security]:
-  https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions
+`overwrite-aws-profile`: boolean; requires `aws-destination-profile` to be set.
+when this variable is set to true, the action will overwrite any existing
+profile with the same name (instead of erroring).
 
 ## Options Reference
 
 The two required input options are `aws-region` and `credential-source`. Also,
 almost all Credential Sources require a `role-to-assume`. (The one exception is
-using `Env`, `Explicit Credentials`, or a `Profile` to assume an IAM User
-instead of a role.)
+when you are using the action just to validate that credentials work instead of
+using it to actually assume a role).
 
 Here are some other ways the action can be configured.
 
@@ -537,8 +578,7 @@ a binary format as part of the call.)
 [packed-size-limit]:
   https://docs.aws.amazon.com/IAM/latest/UserGuide/id_session-tags.html#id_session-tags_know
 
-<!-- TODO: MAYBE RE-THINK THIS LIMITATION? should we drop one at a time instead
-of as a group? -->
+TODO: DESIGN FOR DROPPING TAGS ONE AT A TIME IN SMART ORDR
 
 #### Disable tagging
 
@@ -555,7 +595,14 @@ specify the keys of the tags to be passed.
 
 *Note that all subsequent roles in the chain must have
 `role-skip-session-tagging` set to `true`*
-<!-- TODO: WHY IS THIS NECESSARY? -->
+TODO CHANGE THIS DESIGN
+<!-- TODO: CHANGE THIS. This is b/c our tags were all or nothing. We can just
+rewrite the logic so that we still pass the non-transitive tags (and just don't
+pass the ones that they want to stay transitive )
+
+POSSIBLE FIX: maybe have another input for droppable session tags?
+see`Tags.member.N` in
+https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html -->
 
 ```yaml
 uses: aws-actions/configure-aws-credentials@v7
@@ -592,40 +639,29 @@ with:
 ### Using an HTTP Proxy
 
 If you need to use an HTTP proxy you can set it in the action manually with the
-`http-proxy` input. Additionally, this action will always consider the
-`HTTP_PROXY` environment variable when no explicit input is provided. (However,
-the `HTTPS_PROXY`) environment variable has priority over the `HTTP_PROXY`
-environment variable.
-<!-- TODO: make this less complicated? lol -->
+`http-proxy` input.
 
 <details>
 <summary>Proxy configuration</summary>
 
-Manually configured proxy:
-
 ```yaml
-uses: aws-actions/configure-aws-credentials@v6.3.2
+uses: aws-actions/configure-aws-credentials@7
 with:
   aws-region: us-east-2
   role-to-assume: my-github-actions-role
   http-proxy: "http://companydomain.com:3128"
-```
-
-Proxy configured in the environment variable:
-
-```bash
-# Your environment configuration
-HTTP_PROXY="http://companydomain.com:3128"
+  credential-source: ...
 ```
 
 </details>
 
 #### No Proxy
 
-When you are using an HTTP Proxy, you can specify a list of hosts to skip the
-proxy for with the `no-proxy` input. This input takes a comma-separated list.
-<!-- TODO: This might be convention for no-proxy (that it's a comma separated
-list?) -->
+When you are using an HTTP Proxy, you can specify a list of hosts to bypass the
+proxy with the `no-proxy` input. This input takes a comma-separated list of
+hosts/domains/IPs following
+[node:http's format](https://nodejs.org/api/http.html#no_proxy-format).
+<!-- TODO: confirm that we actually do follow node:http's format for noproxy -->
 
 ### Session Policies
 
@@ -711,9 +747,6 @@ The default duration when assuming a role is 1 hour. You can change this by
 setting the `role-duration-seconds` input. Acceptable values range from 15
 minutes (900 seconds) to 12 hours (43200 seconds).
 
-### Role Chaining (?)
-<!-- TODO: Does role chaining need a whole section? -->
-
 ### Retries
 
 By default, this action retries a failing STS call up to 12 times (with
@@ -732,26 +765,29 @@ which will return a SignatureDoesNotMatch error in these cases. Setting
 against the regex `/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]+/`; the action will then
 retry until it fetches credentials which don't match that regex.
 
-<!-- TODO: setting this flag sets disable retries to false and max retries to
-12. We should probably change this. -->
-
-<!-- TODO: Should we make a troubleshooting section? Special Characters
-Workaround would def be in it. -->
-
-### Unset Current Credentials
+### Unset Current Env Credentials
 
 If you'd like to ensure that the existing environment doesn't interfere with a
-run of this action, you can set `unset-current-credentials: true`. This will
+run of this action, you can set `unset-current-env-credentials: true`. This will
 unset any existing environment credentials before running as usual.
-<!-- TODO: rename this? (since it's for env?) or rethink how it works? -->
 
 ### Use Existing Credentials
 
 If you'd like to use existing credentials before trying to assume new
-credentials, set `use-existing-credentials: true` . This will cause the action
-to exit if existing credentials are valid.
-<!-- TODO: rethink having this? how does it work with new input credential
-sources?? -->
+credentials, set `use-existing-credentials: true` . The action will check for
+credentials using the `credential-source` inputted, and exit if it finds valid
+credentials. If none are found, it will fetch new credentials as normal.
+
+<!--
+TODO: ask Ian how he thinks this should work; should we go down list of
+creds first and then assume role if none of those work? Should we check first in
+list, then try assume with that source (if none found), then check second in
+list (if assume didn't work), etc?
+
+Or should we only check for the specified role to assume?
+
+DOCUMENT IF THIS IS BREAKING CHANGE
+-->
 
 ### Account Allowlist
 
@@ -766,7 +802,6 @@ Sometimes, the action can hang when failing (instead of throwing an error). If
 you're running into this scenario, the `action-timeout-s` input might be
 helpful. You provide a value (in seconds) to this input; the action will then
 fail if it runs for longer than this time.
-<!-- TODO: Maybe this could be in troubleshooting too? -->
 
 ### Mask Account ID
 
@@ -787,7 +822,6 @@ environment. Enable this behavior by setting `translate-env-variables: true`.
 Priority is given to explicitly set inputs. Use this option with caution; if
 your environment is set by other actions, this option may cause unexpected
 behavior.
-<!-- TODO: Note that this is a breaking change. -->
 
 ### Action Cleanup
 
@@ -798,7 +832,46 @@ written). If you'd like to disable this, set `aws-skip-cleanup-step: true`. NOTE
 THAT THIS SHOULD BE USED WITH CAUTION; disabling cleanup can put you at risk of
 leaking your credentials.
 
-## Compatibility with non-GitHub Actions environments
+<!-- TODO: NOTE in migration guide that skipping cleanup is now an input instead
+of env var-->
+
+### Deprecated Options
+
+Some input flags are deprecated; they still work for now (but are not guaranteed
+to be supported in future versions).
+
+#### Force skip OIDC
+
+The `force-skip-oidc` input was used to force the action to not use OIDC; it
+has been replaced by the `credential-source` input. Now, the action will not
+attempt to use OIDC unless OIDC was explicitly specified as a
+`credential-source` to try.
+
+#### Role Chaining Option
+
+The `role-chaining` input was used to specify that existing env credentials
+should be used to assume another role. This is no longer necessary.
+
+<!-- TODO ADD OLD OPTIONS TABLE HERE -->
+
+## Troubleshooting
+
+TODO FLESH THIS SECTION OUT
+
+Here are commonly encountered problems and ways to fix them:
+
+- Role assumption is failing and role name starts with 'GitHub'
+    - known limitation, change the role name
+- SignatureDoesNotMatch error
+    - set `special-character-retry: true`
+- action hangs
+    - set `action-timeout-s` so the action fails instead of hanging
+- generic couldn't assume role errors
+    - ensure that the role's trust policy is configured correctly
+
+## Miscellaneous
+
+### Compatibility with non-GitHub Actions environments
 
 This action has been sucessfully tested with
 Codeberg/[Forgejo Actions](https://forgejo.org/docs/next/user/actions/overview/)
@@ -820,13 +893,26 @@ For OIDC use, the issuer name for the IAM IdP for GitHub Actions is
 `codeberg.org/api/actions` as the issuer URL when configuring the IAM Identity
 Provider. The audience would still be `sts.amazonaws.com` by default.
 
-## License
+### License
 
 This code is made available under the MIT license.
 
-## Security Disclosures
+### Security Disclosures
 
 If you would like to report a potential security issue in this project, please
 do not create a GitHub issue. Instead, please follow the instructions
 [on the vulnerability reporting page](https://aws.amazon.com/security/vulnerability-reporting/)
 or [email AWS security](mailto:aws-security@amazon.com) directly.
+
+### Versioning
+
+Starting with version 5.0.0, this action uses semantic-style release tags and
+[immutable releases][immutable-releases].
+
+[immutable-releases]:
+  https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases
+
+A floating version tag (vN) is also provided for convenience: this tag will move
+to the latest major version (vN -> vN.2.1, vM -> vM.0.0, etc.). users who have
+more strict versioning or SBOM requirements should use a release tag or a SHA
+since they are immutable. The `main` branch is of course unstable.
