@@ -311,19 +311,19 @@ input, like in the following example:
 </details>
 
 #### Claims
-<!-- TODO: MAKE SURE THIS SECTION IS GOOD-->
-To align with the Amazon IAM best practice of
-[granting least privilege][least-privilege], the assume role policy document
-should contain a
+To align with the Amazon IAM best practice of granting least privilege, the
+assume role policy document should contain a
 [`Condition`](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition.html)
 that restricts which workflows can assume the role. Without any condition, any
 GitHub user or repository could potentially assume the role.
 
-GitHub provides a number of additional claims in the OIDC token that you can use
-in your IAM policies to scope down permissions. Early versions of this action
-only supported the `sub` and `aud` claims, but AWS IAM and GitHub have since
-added support for `sub` claim customization and a variety of additional
-claims ([1][gh-blog-oidc], [2][sub-claim-custom]).
+GitHub provides a number of claims in the OIDC token that you can use in your
+IAM policies to scope down permissions. See the GitHub and Default tabs of
+[this documentation](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html#condition-keys-wif)
+to learn more about the available claims.
+
+We recommend using at least the `sub` claim to scope down role access to only
+a specific repo and branch.
 
 > **Warning:** Avoid `ForAllValues:` in `Allow` statements. These operators
 > return true when the claim is absent or misspelled, which can lead to
@@ -351,15 +351,9 @@ repo:octo-org@123456/octo-repo@789012:ref:refs/heads/main
 If your trust policy matches the legacy name-only form and your repository emits
 the immutable claim, `AssumeRoleWithWebIdentity` fails with `Not authorized to
 perform sts:AssumeRoleWithWebIdentity`. To fix this, update the `sub` condition
-to the immutable form. You can find your repository's prefix in the Settings,
-or by following the token inspection steps below.
+to the immutable form. You can find your repository's prefix in Settings >
+Actions > OIDC.
 
-[least-privilege]:
-  https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html#grant-least-privilege
-[gh-blog-oidc]:
-  https://aws.amazon.com/about-aws/whats-new/2026/01/aws-sts-supports-validation-identity-provider-claims/
-[sub-claim-custom]:
-  https://docs.github.com/en/rest/actions/oidc?apiVersion=2026-03-10
 [immutable-sub]:
   https://github.blog/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens/
 
