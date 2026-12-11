@@ -1,3 +1,5 @@
+<!-- TODO: fix naming re: 'input'; call it 'option?' 'config flag?' -->
+
 # Configure AWS Credentials
 
 Configure AWS Credentials is an Action that simplifies authenticating to AWS in
@@ -116,8 +118,9 @@ Steps:
            uses: aws-actions/configure-aws-credentials@v7
            with:
               role-to-assume: <Role ARN you created in step 2>
-              aws-region: <AWS Region you want to use>               #required
+              aws-region: <AWS Region you want to use>
               credential-source: ['OIDC']
+              output-method: ['env']
          - name: Additional steps
            run: |
              # Your commands that require AWS credentials
@@ -126,8 +129,8 @@ Steps:
 
 4. Your role's GitHub credentials will be exported to the environment of the
   workflow. (AWS_REGION, AWS_DEFAULT_REGION, AWS_ACCESS_KEY_ID,
-  AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN). Now, other jobs (or tools such as
-  AWS CLI) can access them.
+  AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN, AWS_EXPIRATION). Now, other jobs (or
+  tools such as AWS CLI) can access them.
 
 ## Other Common Scenarios
 
@@ -156,9 +159,10 @@ Here is an example of how to use the action for role-chaining:
         - name: Get Credentials for Role A
           uses: aws-actions/configure-aws-credentials@v7
           with:
-             role-to-assume: roleA
-             aws-region: us-west-2
-             credential-source: ['OIDC']
+            role-to-assume: roleA
+            aws-region: us-west-2
+            credential-source: ['OIDC']
+            output-method: ['env']
         - name: Do some stuff
           run: |
             # Your commands that require roleA
@@ -170,6 +174,7 @@ Here is an example of how to use the action for role-chaining:
             role-to-assume: roleB         #trust policy of roleB should allow assumption by roleA
             aws-region: us-west-2
             credential-source: ['env']    #since first run of the action exported roleA's creds to env vars
+            output-method: ['env']
         - name: Do some more stuff
           run: |
             # Your commands that require roleB
@@ -195,7 +200,8 @@ These scenarios will probably involve using the `Web Identity Token File`,
 sources.
 
 To export credentials, simply run the action with `role-to-assume` set to the
-default role of the container (and the appropriate credential source).
+default role of the container (and the appropriate credential source/output
+method).
 
 To assume another role from the default role, just run the action with
 `role-to-assume` set to the other role (and the appropriate credential source).
@@ -271,6 +277,7 @@ with:
   role-to-assume: MyRole
   aws-region: us-west-2
   credential-source: ['OIDC', 'env', 'Container Credential Provider']
+  output-method: ['env']
 ```
 
 This example would try to assume the role using OIDC; if OIDC didn't work, it
@@ -305,12 +312,13 @@ input, like in the following example:
     audience: sts.amazonaws.com.cn
     aws-region: cn-northwest-1
     role-to-assume: arn:aws-cn:iam::123456789100:role/my-github-actions-role
-    credential-source: ...
+    ...
 ```
 
 </details>
 
 #### Claims
+
 To align with the Amazon IAM best practice of granting least privilege, the
 assume role policy document should contain a
 [`Condition`](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition.html)
@@ -379,6 +387,7 @@ jobs:
           role-to-assume: MyIRSARole
           aws-region: us-east-1
           web-identity-token-file: /var/run/secrets/eks.amazonaws.com/serviceaccount/token
+          output-method: ['env']
 ```
 
 `/var/run/secrets/eks.amazonaws.com/serviceaccount/token` is usually the
@@ -389,8 +398,7 @@ location for this file on an EKS Pod; if yours isn't located there, check the
 
 This option should be used with
 [ECS task IAM roles](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html)
-or [EKS Pod
-Identities](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html).
+or [EKS Pod Identities](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html).
 
 Just follow the AWS guide to setting up your task role or Pod Identity, then use
 this input option on a self-hosted runner; no additional setup or inputs are
@@ -402,12 +410,12 @@ This option allows you to assume the IAM Role associated with your EC2 instance.
 Just follow the
 [AWS guide](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/attach-iam-role.html)
 to attaching an IAM role to an instance, and then use this input option on a
-self-hosed runner; no additional setup or inputs are required.
+self-hosted runner; no additional setup or inputs are required.
 
 Read more about [IAM Roles for
 EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/iam-roles-for-amazon-ec2.html).
 
-### env
+### env <!-- markdownlint-disable-line no-duplicate-heading -->
 
 The env option will read `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
 `AWS_SESSION_TOKEN`, and `AWS_CREDENTIAL_EXPIRATION` from your environment. The
@@ -435,6 +443,7 @@ GitHub Secrets.
         role-to-assume: myRoleToAssume
         aws-region: us-west-2
         credential-source: ['Explicit Credentials']
+        output-method: ['env']
         aws-access-key-id: ${{ secrets.MY_ACCESS_KEY_ID }}
         aws-secret-access-key: ${{ secrets.MY_SECRET_ACCESS_KEY }}
     - name: Do some stuff
@@ -445,21 +454,37 @@ GitHub Secrets.
 
 </details>
 
-See the Step Outputs section for an [example](#step-outputs) of using
-`output-step-credentials` to assume a second role with explicit credentials
-from a first.
+See the [step section](#step) of Outputs for an example of using step outputs
+to assume a second role with explicit credentials from a first.
 
 ### Profile <!-- markdownlint-disable-line no-duplicate-heading -->
 
 The profile option will attempt to use the credentials from the specified
-`aws-source-profile` to assume the role you provide. The action will check the
+`source-profile-name` to assume the role you provide. The action will check the
 `~/.aws/credentials` and `~/.aws/config` files (or whichever files are specified
 in the `AWS_SHARED_CREDENTIALS_FILE` and `AWS_CONFIG_FILE` environment
 variables).
 
 ## Outputs
 
-This action outputs the following variables after a successful run:
+At the end of a run of this action, credentials are exported. You may choose
+one (or more) of three options for how to export your credentials.
+
+The `output-method` variable is used to decide which output method to use. It
+takes an array of strings. The supported output methods are:
+
+- 'env'
+- 'step'
+- 'profile'
+
+### env <!-- markdownlint-disable-line no-duplicate-heading -->
+
+'env' exports credentials as environment variables. We recommend this method
+since the AWS CLI will automatically read environment variables and since the
+environment of a GitHub-hosted Action Runner is ephemeral (making it less likely
+that you accidentally leak your credentials)
+
+The following variables are exported to the env after a successful run:
 
 - AWS_ACCESS_KEY_ID
 - AWS_SECRET_ACCESS_KEY
@@ -467,27 +492,33 @@ This action outputs the following variables after a successful run:
 - AWS_ACCOUNT_ID
 - AWS_REGION
 - AWS_DEFAULT_REGION
-- AWS_EXPIRATION (The expiration time for the provided credentials)
+- AWS_EXPIRATION
+    - (The expiration time for the provided credentials)
+- AWS_PROFILE
+    - (The name of the profile written to; only output if you also selected
+    profile as an output method)
 
-By default, the action exports these variables to the environment. However, you
-may also export the outputs as step outputs or write them to a profile. You can
-use any combination of the following 3 output options.
+### step
 
-### Environment
+The 'step' output method exports credentials as
+[step outputs](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#steps-context)
+. Note that credentials cannot be directly passed into the AWS CLI (since it
+takes env variables); you must explicitly pass in these step outputs to tools
+which need the credentials. This option can be useful if you would like to role
+chain, or if you have several distinct roles to assume in the same action and
+you want to ensure they are kept separate.
 
-`output-env-credentials`. boolean; defaults to true. The AWS CLI will
-automatically use environment credentials, so this option can make that more
-convenient. You might want to set this to false if you want to avoid overwriting
-your existing environment.
+The following variables are exported as step outputs after a successful run:
 
-### Step Outputs
-
-`output-step-credentials`: boolean; exports credentials as step outputs. Note
-that credentials cannot be directly passed into the AWS CLI (since it takes env
-variables); you must explicitly pass in these step outputs to tools which need
-the credentials. This option can be useful if you would like to role chain, or
-if you have several distinct roles to assume in the same action and you want to
-ensure they are kept separate.
+- aws-account-id
+- aws-access-key-id
+- aws-secret-access-key
+- aws-session-token
+- aws-expiration
+    - (The expiration time for the provided credentials)
+- aws-profile
+    - (The name of the profile written to; only output if you also selected
+    profile as an output method)
 
 <details>
 <summary>Example: role chains without modifying environment</summary>
@@ -498,7 +529,7 @@ ensure they are kept separate.
     id-token: write
 
   jobs:
-    run_job_with_aws:
+    step_outputs_example:
       runs-on: ubuntu-latest
       steps:
         - name: Get Credentials for Role A
@@ -508,8 +539,7 @@ ensure they are kept separate.
              role-to-assume: roleA
              aws-region: us-west-2
              credential-source: ['OIDC']
-             output-step-credentials: true     #export credential vars as outputs of this step
-             output-env-credentials: false     #don't change the environment
+             output-method: ['step']
         - name: Get Credentials for Role B
           id: role-B-credentials
           uses: aws-actions/configure-aws-credentials@v7
@@ -517,6 +547,7 @@ ensure they are kept separate.
             role-to-assume: roleB
             aws-region: us-west-2
             credential-source: ['Explicit Credentials']
+            output-method: ['env']
             aws-access-key-id: ${{ steps.role-A-creds.outputs.aws-access-key-id }}
             aws-secret-access-key: ${{ steps.role-A-creds.outputs.aws-secret-access-key }}
             aws-session-token: ${{ steps.role-A-creds.outputs.aws-session-token }}
@@ -529,29 +560,44 @@ ensure they are kept separate.
 
 </details>
 
-### Profile <!-- markdownlint-disable-line no-duplicate-heading -->
+### profile <!-- markdownlint-disable-line no-duplicate-heading -->
 
-`aws-destination-profile`: string; provide a name of a profile to create. writes
-credentials to ~/.aws/credentials and ~/.aws/config files (or whichever files
-are specified in the `AWS_SHARED_CREDENTIALS_FILE` and `AWS_CONFIG_FILE`
-environment variables). Name cannot contain whitespace, square brackets, or
-slashes. When this option is set, `output-env-credentials` will be set to false
-unless you manually set it to true. (If
-`output-env-credentials` is manually set to true while using a profile,
-the`AWS_PROFILE` variable will also be written to the environment).
-
-This output option can be useful for assuming several distinct roles in the same
-action (while keeping them separate).
-
-*Note: When writing profiles, the action will preserve existing profile sections
-in the credentials and config files. However, comments in these files will not
-be preserved.*
+The 'profile' output method writes credentials to configuration files. Profiles
+are useful since they can be passed as arguments to the AWS CLI. This output
+method can be useful for assuming several distinct roles in the same action
+(while keeping them separate).
 
 *Caution: Writing to the AWS configuration file means that credentials will
 persist in the execution environment even after the action cleanup step. Use
 extreme care to ensure that this is safe in your environment and you do not leak
 valid credentials unintentionally. Writing to configuration files is intended
 for unusual authentication scenarios.*
+
+Specify the name of the profile to write to with the `output-profile-name`
+variable. The profile name cannot contain whitespace, square brackets, or
+slashes.
+
+By default, the action will error out if your specified profile name already
+exists in your configuration files (to prevent unintentional overwriting). To
+overwrite an existing profile anyways, run the action with
+`overwrite-output-profile: true`.
+
+Credentials are written to `~/.aws/credentials` and `~/.aws/config` files (or
+whichever files are specified in the `AWS_SHARED_CREDENTIALS_FILE` and
+`AWS_CONFIG_FILE` environment variables). If these files don't exist, they will
+be created.
+
+*Note: When writing profiles, the action will preserve existing profile sections
+in the credentials and config files. However, comments in these files will not
+be preserved.*
+
+The following variables will be written to the `credentials` file:
+
+- aws_access_key_id
+- aws_secret_access_key
+- aws-session-token
+
+Also, the `region` variable will be written to the `config` file.
 
 <details>
 <summary>Example: Multiple Distinct Profiles</summary>
@@ -562,14 +608,16 @@ for unusual authentication scenarios.*
       with:
         aws-region: us-east-1
         role-to-assume: arn:aws:iam::111111111111:role/dev-role
-        aws-destination-profile: dev
+        output-method: ['profile']
+        output-profile-name: dev
         credential-source: ...
     - name: Configure AWS Credentials for Prod
       uses: aws-actions/configure-aws-credentials@v7
       with:
         aws-region: us-west-2
         role-to-assume: arn:aws:iam::222222222222:role/prod-role
-        aws-destination-profile: prod
+        output-method: ['profile']
+        output-profile-name: prod
         credential-source: ...
     - name: Use multiple profiles
       run: |
@@ -589,16 +637,13 @@ roles which are used for different purposes in a single workflow.
 
 </details>
 
-`overwrite-aws-profile`: boolean; requires `aws-destination-profile` to be set.
-when this variable is set to true, the action will overwrite any existing
-profile with the same name (instead of erroring).
-
 ## Options Reference
 
-The two required input options are `aws-region` and `credential-source`. Also,
-almost all Credential Sources require a `role-to-assume`. (The one exception is
-when you are using the action just to validate that credentials work instead of
-using it to actually assume a role).
+The three required input options are `aws-region`, `credential-source`, and
+`output-method`. Also, almost all runs of the action will include a
+`role-to-assume`. (If you run the action with a `aws-access-key-id` and
+`aws-secret-access-key` but no `role-to-assume`, the action will simply verify
+that the access key is valid; no new credentials will be returned).
 
 Here are some other ways the action can be configured.
 
@@ -719,6 +764,7 @@ allowed set will be replaced with an underscore (`_`).*
 uses: aws-actions/configure-aws-credentials@v7
 with:
   custom-tags: '{"Environment": "Production", "Team": "Platform"}'
+  ...
 ```
 
 ### Using an HTTP Proxy
@@ -736,6 +782,7 @@ with:
   role-to-assume: my-github-actions-role
   http-proxy: "http://companydomain.com:3128"
   credential-source: ...
+  output-method: ...
 ```
 
 </details>
@@ -788,6 +835,7 @@ uses: aws-actions/configure-aws-credentials@v7
       }
      ]
     }
+  ...
 ```
 
 </details>
@@ -923,6 +971,8 @@ attempt to use OIDC unless OIDC was explicitly specified as a
 The `role-chaining` input was used to specify that existing env credentials
 should be used to assume another role. This is no longer necessary.
 
+<!-- TODO add old ouput variables here -->
+
 <!-- TODO ADD OLD OPTIONS TABLE HERE -->
 
 ## Troubleshooting
@@ -939,6 +989,8 @@ Here are commonly encountered problems and ways to fix them:
     - set `action-timeout-s` so the action fails instead of hanging
 - generic couldn't assume role errors
     - ensure that the role's trust policy is configured correctly
+    - if you're using OIDC, ensure that your `sub` claim is in the correct
+      format for your repo
 
 ## Miscellaneous
 

@@ -18,13 +18,15 @@
   environment variables are only read if `translate-env-variables` is set to
   true.
 - `aws-profile` input (used for setting a profile to write creds to) has been
-  renamed to `aws-destination-profile`
-    - this is to prevent confusion with the new `aws-source-profile` input
+  renamed to `output-profile-name`
+    - this is to prevent confusion with the new `source-profile-name` input
       (which reads a profile as a credential source)
 - `role-chaining` input is no longer needed when using destination profiles with
   static credentials or when chaining roles
 - `force-skip-oidc` input is deprecated
-- `output-credentials` has been renamed to `output-step-credentials` (to more
-  clearly describe what it actually does)
+- `output-env-credentials` and `output-credentials` have been deprecated
+- env output now also outputs AWS_EXPIRATION
+- EXPLICIT OUTPUTS
 - SKIP CLEANUP
 - DROPPABLE TAGS REWORK
+
