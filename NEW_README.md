@@ -567,11 +567,11 @@ are useful since they can be passed as arguments to the AWS CLI. This output
 method can be useful for assuming several distinct roles in the same action
 (while keeping them separate).
 
-*Caution: Writing to the AWS configuration file means that credentials will
-persist in the execution environment even after the action cleanup step. Use
-extreme care to ensure that this is safe in your environment and you do not leak
-valid credentials unintentionally. Writing to configuration files is intended
-for unusual authentication scenarios.*
+> [!CAUTION]: Writing to the AWS configuration file means that credentials will
+> persist in the execution environment even after the action cleanup step. Use
+> extreme care to ensure that this is safe in your environment and you do not
+> leak valid credentials unintentionally. Writing to configuration files is
+> intended for unusual authentication scenarios.
 
 Specify the name of the profile to write to with the `output-profile-name`
 variable. The profile name cannot contain whitespace, square brackets, or
