@@ -1,6 +1,6 @@
 # Outputs
 
-At the end of a run of this action, credentials are exported. You may choose
+At the end of a run of this action, credentials are exported. You must choose
 one (or more) of three options for how to export your credentials.
 
 The `output-method` variable is used to decide which output method to use. It
@@ -9,6 +9,11 @@ takes an array of strings. The supported output methods are:
 - 'env'
 - 'step'
 - 'profile'
+
+*The action will still work if the `output-method` is omitted (so that old
+versions of the action's configuration can work without changes). However, this
+syntax is deprecated and may be removed in the future. We recommend that all
+users specify a `output-method`.*
 
 ## Env
 
