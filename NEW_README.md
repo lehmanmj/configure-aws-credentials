@@ -1,32 +1,42 @@
 <!-- TODO: fix naming re: 'input'; call it 'option?' 'config flag?' -->
+<!-- TODO: Throw for invalid inputs? E.g. throw if user put in negative seconds
+for timeout input, etc.-->
+<!-- TODO: note deprecation of global job timeout variable (replaced by GH
+setting you can set directly in workflow file) -->
+<!-- TODO: default to STS/client timeout? probably makes more sense to have this
+on by default and allow ppl to turn it off if they need, right? -->
 
 # Configure AWS Credentials
 
-Configure AWS Credentials is an Action that simplifies authenticating to AWS in
-GitHub Actions. Use it to make AWS Credentials available to your other
-actions/workflows.
+Configure AWS Credentials is an Action that simplifies authenticating to AWS.
+Use it to make AWS Credentials available to your other actions/workflows.
 
 > [!NOTE]
-> If you used this action before the release of v7 (released on TODO INSERT
-> DATE), see THIS DOC TODO INSERT LINK for notes on the changes and a migration
-> guide.
+> Version 7 of this Action made big changes to the configuration. See THIS DOC
+> TODO INSERT LINK for notes on the changes and a migration guide.
 
 ## Getting Started
 
-To start using Configure AWS Credentials, follow our
-[Quickstart guide](#github-oidc-quickstart) for GitHub OIDC, or look at some
-[other common scenarios](#other-common-scenarios).
+We recommend using GitHub OIDC for most common setups. Check out the
+[Quickstart Guide](#github-oidc-quickstart) to get started, or read on for other
+authentication scenarios.
 
 We also recommend that all users follow our
 [security recommendations](#security-recommendations).
+
+There are a lot of ways you can authenticate with AWS, and this action supports
+most of them. Supply Configure AWS Credentials with one or more credential
+sources, and we authenticate using the methods you specify and deliver the
+resulting AWS session credentials to one or more of our supported credential
+destinations. This allows you to build complex authentication scenarios for any
+of your workflows.
 
 To learn more about the action, read about the options for
 [credential outputs](#outputs), look at our other
 [supported credential sources](#input-credential-sources), or see our
 [options reference](#options-reference) for all other configurable settings.
 
-Finally, if you have problems, check out the [troubleshooting](#troubleshooting)
-section
+If you have problems, check out the [troubleshooting](#troubleshooting) section.
 
 <details>
 <summary>README Table of Contents:</summary>
@@ -102,8 +112,8 @@ Steps:
     - note that the `ORG_ID` and `REPO_ID` can be found in the repo's Settings >
     Actions > OIDC; the `Default subject claim prefix` can replace everything in
     the trust policy's `sub` before `:ref...`
-    - Add any permissions to the role that you need.
-3. Add the following to a workflow
+    - Assign any role policies that you need to the role.
+3. Add the following to a workflow file
 
     ```yaml
    # Need ID token write permission to use OIDC
@@ -115,11 +125,11 @@ Steps:
        runs-on: ubuntu-latest
        steps:
          - name: Configure AWS Credentials
-           uses: aws-actions/configure-aws-credentials@v7
+           uses: aws-actions/configure-aws-credentials@v7.0.0
            with:
               role-to-assume: <Role ARN you created in step 2>
               aws-region: <AWS Region you want to use>
-              credential-source: ['OIDC']
+              credential-source: ['oidc']
               output-method: ['env']
          - name: Additional steps
            run: |
@@ -127,7 +137,11 @@ Steps:
              aws sts get-caller-identity
    ```
 
-4. Your role's GitHub credentials will be exported to the environment of the
+(This configuration has OIDC as the credential source and env as the destination
+, so we'll use GitHub's OIDC provider to fetch a token, authenticate with IAM,
+and deliver standard AWS session credentials (link) to the runner's environment)
+
+4. Your role session's credentials will be exported to the environment of the
   workflow. (AWS_REGION, AWS_DEFAULT_REGION, AWS_ACCESS_KEY_ID,
   AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN, AWS_EXPIRATION). Now, other jobs (or
   tools such as AWS CLI) can access them.
@@ -142,8 +156,6 @@ chain is simple; just run the action to assume your first role, and then use
 the credentials returned by that first run as your credential source for the
 next run.
 
-Here is an example of how to use the action for role-chaining:
-
 <details>
 <summary>Role Chaining Example</summary>
 
@@ -157,11 +169,11 @@ Here is an example of how to use the action for role-chaining:
       runs-on: ubuntu-latest
       steps:
         - name: Get Credentials for Role A
-          uses: aws-actions/configure-aws-credentials@v7
+          uses: aws-actions/configure-aws-credentials@v7.0.0
           with:
             role-to-assume: roleA
             aws-region: us-west-2
-            credential-source: ['OIDC']
+            credential-source: ['oidc']
             output-method: ['env']
         - name: Do some stuff
           run: |
@@ -169,7 +181,7 @@ Here is an example of how to use the action for role-chaining:
             aws sts get-caller-identity
             ...
         - name: Get Credentials for Role B
-          uses: aws-actions/configure-aws-credentials@v7
+          uses: aws-actions/configure-aws-credentials@v7.0.0
           with:
             role-to-assume: roleB         #trust policy of roleB should allow assumption by roleA
             aws-region: us-west-2
@@ -188,12 +200,13 @@ Here is an example of how to use the action for role-chaining:
 
 If you are running GitHub Actions in a self-hosted runner using an AWS Service
 (such as EKS, EC2, or ECS) and you have properly configured the service,
-credentials should be available by default; the AWS CLI will fetch credentials
-using the AWS_CONTAINER_CREDENTIALS_FULL_URI or
-AWS_CONTAINER_CREDENTIALS_RELATIVE_URI environment variables. However, you may
-still want to use this action if you need to export those credentials for use
-with other tools in your workflow. You may also want to use this action in
-scenarios where you need to use that 'default' role to assume another role.
+credentials are already available via the standard AWS SDKs and CLI without
+running this action at all. (The AWS CLI will fetch credentials using the
+AWS_CONTAINER_CREDENTIALS_FULL_URI or AWS_CONTAINER_CREDENTIALS_RELATIVE_URI
+environment variables). However, you may still want to use this action if you
+need to export those credentials for use with other tools in your workflow. You
+may also want to use this action in scenarios where you need to use that
+'default' role to assume another role.
 
 These scenarios will probably involve using the `Web Identity Token File`,
 `Container Credential Provider`, or `Instance Metadata Service` credential
@@ -243,26 +256,27 @@ specified. Second, you must specify one or more credential sources for the
 action to use. These credential sources are provided as an array of strings in
 the `credential-source` input.
 
-*The action will technically still work if the `credential-source` is omitted;
-however, this syntax is deprecated and may be removed in the future. We
-recommend that all users specify a `credential-source`.*
+*The action will still work if the `credential-source` is omitted (so that old
+versions of the action's configuration can work without changes). However, this
+syntax is deprecated and may be removed in the future. We recommend that all
+users specify a `credential-source`.*
 
 Our supported credential sources are:
 
-- 'OIDC'
-- 'Web Identity Token File'
+- 'oidc'
+- 'web-identity-token-file'
     - used for EKS IRSA
-- 'Container Credential Provider'
+- 'container-credential-provider'
     - used for EKS Pod Identity and ECS Task IAM Role
-- 'Instance Metadata Service'
+- 'instance-metadata-service'
     - used for EC2 instance profiles
 - 'env'
     - Checks the environment for credentials; can be useful for role chaining
-- 'Explicit Credentials'
+- 'explicit-credentials'
     - uses existing credentials (explicitly provided as inputs for this step);
     use with GitHub Secrets or Step Outputs of an earlier run of this action
     (to role chain)
-- 'Profile'
+- 'profile'
     - read a profile from aws config files
 
 Note that you can provide a chain of multiple credential sources in the array;
@@ -272,11 +286,11 @@ the first doesn't work, and so on.
 For example:
 
 ```yaml
-uses: aws-actions/configure-aws-credentials@v7
+uses: aws-actions/configure-aws-credentials@v7.0.0
 with:
   role-to-assume: MyRole
   aws-region: us-west-2
-  credential-source: ['OIDC', 'env', 'Container Credential Provider']
+  credential-source: ['oidc', 'env', 'container-credential-provider']
   output-method: ['env']
 ```
 
@@ -307,7 +321,7 @@ input, like in the following example:
 
 ```yaml
 - name: Configure AWS Credentials for China region audience
-  uses: aws-actions/configure-aws-credentials@v7
+  uses: aws-actions/configure-aws-credentials@v7.0.0
   with:
     audience: sts.amazonaws.com.cn
     aws-region: cn-northwest-1
@@ -331,7 +345,16 @@ IAM policies to scope down permissions. See the GitHub and Default tabs of
 to learn more about the available claims.
 
 We recommend using at least the `sub` claim to scope down role access to only
-a specific repo and branch.
+a specific repo and branch. To find your `sub` claim, go to your repo's Settings
+-> Actions -> OIDC; use the `Default subject claim prefix` there and append
+`:ref:refs/heads/BRANCH-NAME` to the end of the prefix (replacing `BRANCH-NAME`
+with your branch's name).
+
+Read [GitHub's documentation][github-subject-claim-documentation] to learn more
+about scoping down subject claims.
+
+[github-subject-claim-documentation]:
+  https://docs.github.com/en/actions/reference/security/oidc#example-subject-claims
 
 > **Warning:** Avoid `ForAllValues:` in `Allow` statements. These operators
 > return true when the claim is absent or misspelled, which can lead to
@@ -359,11 +382,11 @@ repo:octo-org@123456/octo-repo@789012:ref:refs/heads/main
 If your trust policy matches the legacy name-only form and your repository emits
 the immutable claim, `AssumeRoleWithWebIdentity` fails with `Not authorized to
 perform sts:AssumeRoleWithWebIdentity`. To fix this, update the `sub` condition
-to the immutable form. You can find your repository's prefix in Settings >
-Actions > OIDC.
+to the immutable form. You can find your repository's prefix (including the
+numeric IDs) in Settings > Actions > OIDC.
 
 [immutable-sub]:
-  https://github.blog/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens/
+  https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims
 
 ### Web Identity Token File
 
@@ -382,11 +405,12 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: aws-actions/configure-aws-credentials@7
+      - uses: aws-actions/configure-aws-credentials@v7.0.0
         with:
           role-to-assume: MyIRSARole
           aws-region: us-east-1
           web-identity-token-file: /var/run/secrets/eks.amazonaws.com/serviceaccount/token
+          credential-source: ['web-identity-token-file']
           output-method: ['env']
 ```
 
@@ -415,13 +439,16 @@ self-hosted runner; no additional setup or inputs are required.
 Read more about [IAM Roles for
 EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/iam-roles-for-amazon-ec2.html).
 
-### env <!-- markdownlint-disable-line no-duplicate-heading -->
+### Env <!-- markdownlint-disable-line no-duplicate-heading -->
 
 The env option will read `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
-`AWS_SESSION_TOKEN`, and `AWS_CREDENTIAL_EXPIRATION` from your environment. The
-action will then use those credentials to assume the role you provide as the
-`role-to-assume` input. Use env for assuming another role when a first role's
-credentials are in the environment. Using env can be helpful for role chaining.
+`AWS_SESSION_TOKEN`, and `AWS_CREDENTIAL_EXPIRATION` from your environment.
+(Note that the access key id and secret access key are always required. The
+session token and credential expiration are only required when using the action
+to assume a role). The action will then use those credentials to assume the role
+you provide as the `role-to-assume` input. Use env for assuming another role
+when a first role's credentials are in the environment. Using env can be helpful
+for role chaining.
 
 ### Explicit Credentials
 
@@ -429,8 +456,12 @@ With explicit credentials, you provide the `aws-access-key-id`,
 `aws-secret-access-key`, and `aws-session-token` values as inputs to the action.
 The action will then use those credentials to assume the role you provide as the
 `role-to-assume` input. Explicit credentials can be useful for role chaining.
-Note that access keys should not be hardcoded in your repo; store access keys as
-GitHub Secrets.
+Note that access keys should not be hardcoded in your repo.
+[GitHub Secrets][github-secrets-reference] are useful for safely storing access
+keys.
+
+[github-secrets-reference]:
+  (https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets).
 
 <details>
 <summary>Example: assuming a role with credentials from GitHub Secrets</summary>
@@ -438,11 +469,11 @@ GitHub Secrets.
 ```yaml
   steps:
     - name: Assume role from secrets
-      uses: aws-actions/configure-aws-credentials@v7
+      uses: aws-actions/configure-aws-credentials@v7.0.0
       with:
         role-to-assume: myRoleToAssume
         aws-region: us-west-2
-        credential-source: ['Explicit Credentials']
+        credential-source: ['explicit-credentials']
         output-method: ['env']
         aws-access-key-id: ${{ secrets.MY_ACCESS_KEY_ID }}
         aws-secret-access-key: ${{ secrets.MY_SECRET_ACCESS_KEY }}
@@ -477,7 +508,7 @@ takes an array of strings. The supported output methods are:
 - 'step'
 - 'profile'
 
-### env <!-- markdownlint-disable-line no-duplicate-heading -->
+### Env <!-- markdownlint-disable-line no-duplicate-heading -->
 
 'env' exports credentials as environment variables. We recommend this method
 since the AWS CLI will automatically read environment variables and since the
@@ -498,11 +529,11 @@ The following variables are exported to the env after a successful run:
     - (The name of the profile written to; only output if you also selected
     profile as an output method)
 
-### step
+### Step
 
 The 'step' output method exports credentials as
 [step outputs](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#steps-context)
-. Note that credentials cannot be directly passed into the AWS CLI (since it
+. Note that step outputs cannot be directly passed into the AWS CLI (since it
 takes env variables); you must explicitly pass in these step outputs to tools
 which need the credentials. This option can be useful if you would like to role
 chain, or if you have several distinct roles to assume in the same action and
@@ -534,19 +565,19 @@ The following variables are exported as step outputs after a successful run:
       steps:
         - name: Get Credentials for Role A
           id: role-A-creds
-          uses: aws-actions/configure-aws-credentials@v7
+          uses: aws-actions/configure-aws-credentials@v7.0.0
           with:
              role-to-assume: roleA
              aws-region: us-west-2
-             credential-source: ['OIDC']
+             credential-source: ['oidc']
              output-method: ['step']
         - name: Get Credentials for Role B
           id: role-B-credentials
-          uses: aws-actions/configure-aws-credentials@v7
+          uses: aws-actions/configure-aws-credentials@v7.0.0
           with:
             role-to-assume: roleB
             aws-region: us-west-2
-            credential-source: ['Explicit Credentials']
+            credential-source: ['explicit-credentials']
             output-method: ['env']
             aws-access-key-id: ${{ steps.role-A-creds.outputs.aws-access-key-id }}
             aws-secret-access-key: ${{ steps.role-A-creds.outputs.aws-secret-access-key }}
@@ -560,7 +591,7 @@ The following variables are exported as step outputs after a successful run:
 
 </details>
 
-### profile <!-- markdownlint-disable-line no-duplicate-heading -->
+### Profile <!-- markdownlint-disable-line no-duplicate-heading -->
 
 The 'profile' output method writes credentials to configuration files. Profiles
 are useful since they can be passed as arguments to the AWS CLI. This output
@@ -605,7 +636,7 @@ Also, the `region` variable will be written to the `config` file.
 
   ```yaml
     - name: Configure AWS Credentials for Dev
-      uses: aws-actions/configure-aws-credentials@v7
+      uses: aws-actions/configure-aws-credentials@v7.0.0
       with:
         aws-region: us-east-1
         role-to-assume: arn:aws:iam::111111111111:role/dev-role
@@ -613,7 +644,7 @@ Also, the `region` variable will be written to the `config` file.
         output-profile-name: dev
         credential-source: ...
     - name: Configure AWS Credentials for Prod
-      uses: aws-actions/configure-aws-credentials@v7
+      uses: aws-actions/configure-aws-credentials@v7.0.0
       with:
         aws-region: us-west-2
         role-to-assume: arn:aws:iam::222222222222:role/prod-role
@@ -736,7 +767,7 @@ see`Tags.member.N` in
 https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html -->
 
 ```yaml
-uses: aws-actions/configure-aws-credentials@v7
+uses: aws-actions/configure-aws-credentials@v7.0.0
 with:
   transitive-tag-keys: |
     Repository
@@ -762,7 +793,7 @@ allowed set will be replaced with an underscore (`_`).*
   https://docs.aws.amazon.com/STS/latest/APIReference/API_Tag.html
 
 ```yaml
-uses: aws-actions/configure-aws-credentials@v7
+uses: aws-actions/configure-aws-credentials@v7.0.0
 with:
   custom-tags: '{"Environment": "Production", "Team": "Platform"}'
   ...
@@ -777,7 +808,7 @@ If you need to use an HTTP proxy you can set it in the action manually with the
 <summary>Proxy configuration</summary>
 
 ```yaml
-uses: aws-actions/configure-aws-credentials@7
+uses: aws-actions/configure-aws-credentials@v7.0.0
 with:
   aws-region: us-east-2
   role-to-assume: my-github-actions-role
@@ -815,7 +846,7 @@ The inline session policy must be provided as stringified JSON. You can write it
 on a single line:
 
 ```yaml
-uses: aws-actions/configure-aws-credentials@v7
+uses: aws-actions/configure-aws-credentials@v7.0.0
 with:
   inline-session-policy: '{"Version":"2012-10-17","Statement":[{"Sid":"Stmt1","Effect":"Allow","Action":"s3:List*","Resource":"*"}]}'
 ```
@@ -823,7 +854,7 @@ with:
 Or you can provide it as nicely formatted JSON as well:
 
 ```yaml
-uses: aws-actions/configure-aws-credentials@v7
+uses: aws-actions/configure-aws-credentials@v7.0.0
   inline-session-policy: >-
     {
      "Version": "2012-10-17",
@@ -850,7 +881,7 @@ session policies. The policies must exist in the same account as the role.
 <summary>Managed session policy examples</summary>
 
 ```yaml
-uses: aws-actions/configure-aws-credentials@v7
+uses: aws-actions/configure-aws-credentials@v7.0.0
 with:
   managed-session-policies: arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess
 ```
@@ -858,7 +889,7 @@ with:
 And we can pass multiple managed policies likes this:
 
 ```yaml
-uses: aws-actions/configure-aws-credentials@v7
+uses: aws-actions/configure-aws-credentials@v7.0.0
 with:
   managed-session-policies: |
     arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess
@@ -988,6 +1019,9 @@ Here are commonly encountered problems and ways to fix them:
     - set `special-character-retry: true`
 - action hangs
     - set `action-timeout-s` so the action fails instead of hanging
+      (THIS IS BEING REMOVED)
+    - set `aws-client-timeout-ms` so that all AWS calls have a timeout (and can
+      retry instead of hanging)
 - generic couldn't assume role errors
     - ensure that the role's trust policy is configured correctly
     - if you're using OIDC, ensure that your `sub` claim is in the correct
