@@ -1,6 +1,27 @@
 # Migrating to v7
 
-## Notable Changes (maybe breaking or maybe not? this is a WIP)
+## Rationale
+
+Version 7 made some big changes to how the configuration of this action works.
+In short, the action now requires your authentication method (credential source)
+and output method to be explicitly set (instead of the previous strategy of
+trying to infer which credential source and output method to use from the
+combination of input options supplied).
+
+This change was made to make the action easier to understand. The previous
+inference-based strategy led to some confusing interactions when different input
+options were combined.
+
+## Migration Helper Tool
+
+A migration helper tool has been added to the action. When you run the action
+with pre-v7 inputs, the tool automatically generates a new action config.
+Confirm that the new config matches how you'd like the action to work, and you
+can paste it right into your workflow file!
+
+Or, read on to learn more about the new behavior of the action.
+
+## Notable Changes (TODO: Improve this, make more professional, etc)
 
 - From v7 on, environment variables are no longer translated to inputs by
   default (see issue #1335, PRs #1338 and #1961 for more documentation of this
