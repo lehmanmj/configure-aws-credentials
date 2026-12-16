@@ -49,16 +49,17 @@ that also failed).
 
 ## OIDC
 
+*Requirements:*
+
+- `id-token: write` permission
+    - job must have the `id-token: write` permission
+    - if your workflow file has multiple jobs, it's recommended to scope this
+      permission down to only the job which needs it
+
 The OIDC option will create a JSON Web Token (JWT) using GitHub's OIDC endpoint,
 and then use that JWT to assume the specified role (using
 AssumeRoleWithWebIdentity). You must have created an IAM Identity Provider that
 trusts GitHub's OIDC endpoint in your AWS account.
-
-When using OIDC, your job needs to have the `id-token: write` permission.
-
-Requirements:
-
-- `id-token: write` permission
 
 ### Audience
 
@@ -142,6 +143,15 @@ numeric IDs) in Settings > Actions > OIDC.
 
 ## Web Identity Token File
 
+*Requirements:*
+
+- `web-identity-token-file` input
+    - this input provides the path to your web identity token
+- `id-token: write` permission
+    - job must have the `id-token: write` permission
+    - if your workflow file has multiple jobs, it's recommended to scope this
+      permission down to only the job which needs it
+
 The Web Identity Token File option reads a JWT from the filepath you provide and
 uses that JWT to assume the specified role (using AssumeRoleWithWebIdentity).
 This option can be used with
@@ -170,11 +180,12 @@ jobs:
 location for this file on an EKS Pod; if yours isn't located there, check the
 `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` variable to find its location.
 
-Requirements
-
-- `web-identity-token-file` input
-
 ## Container Credential Provider
+
+*Requirements:*
+
+- Make sure your action is running in a properly configured ECS or EKS
+  environment.
 
 This option should be used with
 [ECS task IAM roles](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html)
@@ -189,6 +200,10 @@ required.
 
 ## Instance Metadata Service
 
+*Requirements:*
+
+- Make sure your action is running in a properly configured EC2 instance.
+
 This option allows you to assume the IAM Role associated with your EC2 instance.
 Just follow the
 [AWS guide](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/attach-iam-role.html)
@@ -200,6 +215,13 @@ EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/iam-roles-for-amazon-ec
 
 ## Env
 
+*Requirements:*
+
+- `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in your environment
+    - these environment variables are always required
+- `AWS_SESSION_TOKEN` and `AWS_CREDENTIAL_EXPIRATION` in your environment
+    - these environment variables are required if you provide a `role-to-assume`
+
 The env option will read `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
 `AWS_SESSION_TOKEN`, and `AWS_CREDENTIAL_EXPIRATION` from your environment.
 (Note that the access key id and secret access key are always required. The
@@ -209,13 +231,14 @@ you provide as the `role-to-assume` input. Use env for assuming another role
 when a first role's credentials are in the environment. Using env can be helpful
 for role chaining.
 
-Requirements
-
-- `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in your environment
-- `AWS_SESSION_TOKEN` and `AWS_CREDENTIAL_EXPIRATION` in your environment (if
-  you provide a `role-to-assume`)
-
 ## Explicit Credentials
+
+*Requirements:*
+
+- `aws-access-key-id` and `aws-secret-access-key` inputs
+    - these inputs are always required.
+- `aws-session-token` input
+    - this input is required if you provide a `role-to-assume`
 
 With explicit credentials, you provide the `aws-access-key-id`,
 `aws-secret-access-key`, and `aws-session-token` values as inputs to the action.
@@ -253,18 +276,14 @@ keys.
 See the [step section](outputs.md#step) of Outputs for an example of using step
 outputs to assume a second role with explicit credentials from a first.
 
-Requirements
-
-- `aws-access-key-id`, `aws-secret-access-key`, and `aws-session-token` inputs
-
 ## Profile
+
+*Requirements:*
+
+- `source-profile-name` input
 
 The profile option will attempt to use the credentials from the specified
 `source-profile-name` to assume the role you provide. The action will check the
 `~/.aws/credentials` and `~/.aws/config` files (or whichever files are specified
 in the `AWS_SHARED_CREDENTIALS_FILE` and `AWS_CONFIG_FILE` environment
 variables).
-
-Requirements
-
-- `source-profile-name` input
